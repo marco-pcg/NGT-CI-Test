@@ -78,6 +78,30 @@ class NullBuildCheckTest(unittest.TestCase):
 
         self.assertEqual(self.check(rebuild), [("lib/module.pcm", "modified")])
 
+    def test_created_directory_symlink_is_reported(self):
+        self.write("target/marker")
+
+        def rebuild():
+            os.symlink("target", os.path.join(self.builddir, "current"))
+            return 0
+
+        self.assertEqual(self.check(rebuild), [("current", "created")])
+
+    def test_replaced_directory_symlink_is_reported(self):
+        self.write("target-a/marker")
+        self.write("target-b/marker")
+        link = os.path.join(self.builddir, "current")
+        os.symlink("target-a", link)
+        os.utime(link, ns=(MTIME_FIRST_BUILD, MTIME_FIRST_BUILD), follow_symlinks=False)
+
+        def rebuild():
+            os.unlink(link)
+            os.symlink("target-b", link)
+            os.utime(link, ns=(MTIME_SECOND_BUILD, MTIME_SECOND_BUILD), follow_symlinks=False)
+            return 0
+
+        self.assertEqual(self.check(rebuild), [("current", "modified")])
+
     def test_allowed_files_are_not_reported(self):
         allowed = (
             "etc/gitinfo.txt",

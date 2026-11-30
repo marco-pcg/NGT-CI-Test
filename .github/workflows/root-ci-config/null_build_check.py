@@ -5,9 +5,9 @@
 """Check that building an already built tree does not rebuild anything.
 
 Generator agnostic: rather than parsing build tool output, it fingerprints every
-file in the build tree, builds again, and reports what was written. ROOT's one
-accepted exception is etc/gitinfo.txt, which the gitinfotxt target in the top
-level CMakeLists.txt rewrites on every build by design.
+file and directory symlink in the build tree, builds again, and reports what was
+written. ROOT's one accepted exception is etc/gitinfo.txt, which the gitinfotxt
+target in the top level CMakeLists.txt rewrites on every build by design.
 
 Standalone usage:
 
@@ -20,6 +20,7 @@ import fnmatch
 import os
 import subprocess
 import sys
+from stat import S_ISLNK
 
 # Globs matched against the '/'-separated path relative to the build directory.
 # fnmatch's '*' matches '/' too, so unanchored patterns match at any depth.
@@ -64,6 +65,19 @@ def snapshot(builddir: str) -> dict:
     fingerprints = {}
 
     for dirpath, dirnames, filenames in os.walk(builddir):
+        # os.walk lists directory symlinks here without following them.
+        for dirname in dirnames:
+            if dirname in PRUNED_DIRS:
+                continue
+            path = os.path.join(dirpath, dirname)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue  # vanished under us
+            if S_ISLNK(info.st_mode):
+                key = os.path.relpath(path, builddir).replace(os.sep, "/")
+                fingerprints[key] = (info.st_mtime_ns, info.st_size)
+
         dirnames[:] = [name for name in dirnames if name not in PRUNED_DIRS]
 
         for filename in filenames:
